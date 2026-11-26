@@ -7,6 +7,7 @@ import '@fontsource/manrope/latin-400.css';
 import '@fontsource/manrope/latin-ext-600.css';
 import '@fontsource/manrope/latin-600.css';
 import './style.css';
+import { fieldNotes } from './data/field-notes.js';
 import { createIcons, ArrowRight, ArrowLeft, X, Map, BookOpen, Maximize, Minimize, Settings2, Share2, Move, MousePointer2, RotateCcw, Footprints, Layers, ChevronRight, ChevronLeft, ExternalLink, Plus, Minus, Compass, Check, Info, Presentation, Volume2, VolumeX } from 'lucide';
 import { exhibits as azExhibits, sources as azSources, environments as azEnvironments, creditFor } from './data/exhibits.js';
 import { englishExhibits, englishSources, englishEnvironments } from './data/english.js';
@@ -100,16 +101,29 @@ function setUrl() {
 function sourceMarkup(ids) {
   return ids.map(id => { const s = sources[id]; return `<a class="source-row" href="${s.url}" target="_blank" rel="noopener noreferrer"><span><strong>${safe(s.title)}</strong><small>${safe(s.author)} · ${safe(s.year)}</small><small>${safe(s.detail)}</small></span>${icon('external-link')}</a>`; }).join('');
 }
-async function selectExhibit(index, push = true) {
+function exhibitIllustration(e, credit) {
+  const en = language === 'en';
+  const note = fieldNotes[e.id][language];
+  const comparison = e.id === 'amfora' ? `<figure class="plate comparison">
+    <img loading="lazy" src="${assetUrl('exhibits/met-74-51-359.jpg')}" alt="${en ? 'Roman terracotta transport amphora with angular shoulders and a pointed base' : 'Bucaqlı çiyinləri və sivri oturacağı olan Roma daşıma amforası'}">
+    <figcaption>${en ? 'A later example for comparison. Roman transport amphora, late 2nd century CE.' : 'Müqayisə üçün daha gec nümunə. Roma daşıma amforası, eramızın II əsrinin sonu.'}
+    <a href="https://www.metmuseum.org/art/collection/search/239944" target="_blank" rel="noopener">The Metropolitan Museum of Art · 74.51.359 · Public Domain</a></figcaption></figure>` : '';
+  return `<figure class="plate"><img width="760" height="430" src="${assetUrl('exhibits/'+e.id+'.webp')}" alt="${safe(note.caption)}">
+    <figcaption>${safe(note.caption)} <a href="${credit.license}" target="_blank" rel="noopener">${e.model.endsWith('.stl') ? 'Noedlh · CC BY-SA 4.0' : e.id === 'amfora' ? 'Yiting Tan / Museu de Badalona · CC BY 4.0' : '3D Assets · CC0'}</a></figcaption></figure>
+    <section class="field-note"><h3>${en ? 'Look closely' : 'Yaxından baxın'}</h3><p>${safe(note.text)}</p></section>${comparison}`;
+}
+async function selectExhibit(index, push = true, inScene = false) {
   if (!exhibits[index]) return;
   closeDialog(); enter(); selected = index; visited.add(index);
-  currentEnvironment = 'gallery'; sceneRequest++;
-  updateSceneLabel('gallery');
-  museum?.focus(index); museum?.block(false);
+  sceneRequest++;
+  if (!inScene) currentEnvironment = 'gallery';
+  updateSceneLabel(currentEnvironment);
+  museum?.focus(index, inScene); museum?.block(false);
   const e = exhibits[index], credit = creditFor(e);
   $('#exhibit-panel').innerHTML = `
     <div class="panel-top"><span>${String(index + 1).padStart(2,'0')} / 10 · ${safe(e.date)}</span><button class="icon-button" data-action="close-exhibit" aria-label="Eksponatı bağla">${icon('x')}</button></div>
-    <div class="panel-scroll"><h2 id="exhibit-title" tabindex="-1">${safe(e.title)}</h2><p class="exhibit-place">${safe(e.place)}</p><p class="exhibit-summary">${safe(e.summary)}</p><p class="exhibit-body">${safe(e.body)}</p>
+    <div class="panel-scroll"><h2 id="exhibit-title" tabindex="-1">${safe(e.title)}</h2><p class="exhibit-place">${safe(e.place)}</p><p class="exhibit-summary">${safe(e.summary)}</p>
+    ${exhibitIllustration(e, credit)}<p class="exhibit-body">${safe(e.body)}</p>
     <div class="evidence-heading"><span class="evidence-dot ${e.level}"></span>${safe(e.evidence)}</div>
     <details open><summary>Dəlil nə deyir?</summary><p>${safe(e.finding)}</p><p class="limitation"><strong>Nəyi sübut etmir?</strong> ${safe(e.limitation)}</p></details>
     <details><summary>Mənbələr ${icon('external-link')}</summary>${e.sources.length ? sourceMarkup(e.sources) : '<p>Bu bölmə mənbə tənqidi məşqidir. Konkret yerə aid tarixi iddia irəli sürülmür.</p>'}</details>
@@ -197,7 +211,11 @@ const actions = {
   enter, collection, map: showMap, sources: () => openDialog('Hekayənin arxasındakı mənbələr', `<p class="dialog-intro">Elmi nəşrlər, muzey qeydləri və rəsmi sənədlər. Hər eksponat öz dəlilini və məhdudiyyətini ayrıca göstərir.</p>${sourceMarkup(Object.keys(sources))}<details><summary>Modellər və istifadə hüquqları</summary><p>Sənədləşdirilmiş amfora: Yiting Tan / Museu de Badalona, CC BY 4.0. Təmsili amfora: Noedlh, CC BY-SA 4.0. Digər obyektlər və mühitlər: 3D Assets, CC0 1.0. Modellər hər eksponatın panelində ayrıca qeyd olunur.</p><a href="${assetUrl('models/ATTRIBUTION.md')}" target="_blank" rel="noopener">Tam model reyestri ${icon('external-link')}</a></details>`),
   language: () => { localStorage.setItem('tarix-language', language === 'en' ? 'az' : 'en'); location.reload(); },
   settings: showSettings, help, scenes: showScenes, floorplan, share, copy, fullscreen, sound: toggleSound,
-  'close-dialog': closeDialog, 'close-exhibit': () => { closeExhibit(); $('#timeline button').focus(); },
+  'close-dialog': closeDialog, 'close-exhibit': () => {
+    const focusTarget = museum?.renderer.domElement || $('#timeline .active') || $('#timeline button');
+    closeExhibit();
+    focusTarget.focus({ preventScroll: true });
+  },
   'cancel-scene': () => changeEnvironment('gallery'), reset: () => museum?.reset(), lock: () => { enter(); museum?.lock(); },
   gallery: () => { enter(); changeEnvironment('gallery'); },
   present: () => { presentation = !presentation; toast(language === 'en' ? (presentation ? 'Presentation mode is on. Use the arrows to continue.' : 'Free exploration mode.') : (presentation?'Təqdimat rejimi açıldı. Oxlarla davam edin.':'Sərbəst ziyarət rejimi.')); selectExhibit(selected ?? 0); },
@@ -216,7 +234,7 @@ document.addEventListener('click', event => {
 });
 document.addEventListener('keydown', e => {
   if (e.target.closest('input,select,textarea') || $('#dialog').open) return;
-  if (e.key === 'Escape' && selected !== null) { closeExhibit(); $('#timeline button').focus(); }
+  if (e.key === 'Escape' && selected !== null) actions['close-exhibit']();
   if (presentation && selected !== null && !e.target.closest('button,a,summary') && ['ArrowLeft','ArrowRight'].includes(e.key)) { e.preventDefault(); e.key==='ArrowRight' ? actions.next() : actions.previous(); }
 });
 let joyPointer = null;
@@ -237,7 +255,11 @@ async function readUrl() {
   const query = new URLSearchParams(location.hash.slice(1));
   presentation = query.get('mode') === 'presentation';
   const index = exhibits.findIndex(e => e.id === query.get('exhibit'));
-  if (index >= 0) await selectExhibit(index, false);
+  if (index >= 0) {
+    const scene = query.get('scene');
+    if (museum && scene && exhibits[index].environment === scene && currentEnvironment !== scene) await changeEnvironment(scene, false);
+    await selectExhibit(index, false, !!scene && currentEnvironment === scene);
+  }
   else if (environments.some(e => e.id === query.get('scene'))) await changeEnvironment(query.get('scene'), false);
   else if (selected !== null) closeExhibit(false);
 }
@@ -249,11 +271,11 @@ async function boot() {
     await document.fonts.ready;
     const { Museum } = await import('./museum.js');
     museum = new Museum($('#world'), {
-      select: index => selectExhibit(index), toast,
+      select: index => selectExhibit(index, true, true), toast,
       progress: (loaded,total) => { $('#load-status').textContent= language === 'en' ? (loaded===total ? 'Gallery ready' : `Loading exhibits · ${loaded}/${total}`) : (loaded===total ? 'Qalereya hazırdır' : `Eksponatlar yüklənir · ${loaded}/${total}`); if(loaded===total) setTimeout(()=>$('#load-status').hidden=true,1800); },
       modelError: index => toast(language === 'en' ? `${exhibits[index].short}: the model could not load. An illustrative vessel is shown; information remains available.` : `${exhibits[index].short}: model açılmadı, təmsili qab göstərilir. Məlumat əlçatandır.`),
       sceneLoading: loading => { $('#transition').hidden=!loading; },
-      hover: index => { $('#object-hint').hidden=index<0 || selected!==null || !started; if(index>=0) { $('#hint-title').textContent=exhibits[index].short; $('#object-hint').onclick=()=>selectExhibit(index); } },
+      hover: index => { $('#object-hint').hidden=index<0 || selected!==null || !started; if(index>=0) { $('#hint-title').textContent=exhibits[index].short; $('#object-hint').onclick=()=>selectExhibit(index,true,true); } },
       lock: locked => { $('#crosshair').hidden=!locked; if(locked) toast(language === 'en' ? 'Esc — release mouse · E — open exhibit' : 'Esc — siçanı azad et · E — eksponatı aç'); },
       position: (x,z,yaw) => { $('#map-avatar').setAttribute('transform',`translate(${45+x*2.6} ${25+(7-z)*2.5}) rotate(${-yaw*180/Math.PI})`); },
       error: message => { $('#fallback').hidden=false; $('#fallback-message').textContent=message; },

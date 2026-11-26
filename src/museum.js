@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { grainMap, landscape } from './surfaces.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { STLLoader } from 'three/addons/loaders/STLLoader.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
@@ -50,6 +51,10 @@ export class Museum {
     sun.shadow.bias = -.0003;
     sun.shadow.normalBias = .035;
     this.scene.add(sun);
+    const rim = new THREE.DirectionalLight('#d3e8ee', 1.15);
+    rim.position.set(7, 9, -14);
+    this.scene.add(rim);
+    this.landscapes = new Map();
     this.gallery = new THREE.Group();
     this.outdoor = new THREE.Group();
     this.outdoor.visible = false;
@@ -86,6 +91,11 @@ export class Museum {
     const stone = this.material('#ddd5c1');
     const plaster = this.material('#eee8d9');
     const floor = this.material('#bbb5a3', .46);
+    floor.map = grainMap(20);
+    floor.bumpMap = floor.map;
+    floor.bumpScale = .035;
+    stone.bumpMap = grainMap(2);
+    stone.bumpScale = .025;
     const dark = this.material('#344b3e');
     const brass = this.material('#9a8051', .38, .55);
     this.box(26, .35, 52, 0, -.2, -8, floor);
@@ -147,11 +157,25 @@ export class Museum {
       marker.userData.exhibitIndex = index; this.gallery.add(marker); this.targets.push(marker);
       const name = this.label(exhibit.short, 2.6, .38, '#34483b', '#eee8d9', '600 66px Manrope');
       name.position.set(x, .73, z + depth / 2 + .012); this.gallery.add(name);
+      name.userData.exhibitIndex = index; this.targets.push(name);
       const date = this.label(exhibit.date, 2.4, .28, '#686151', '#eee8d9', '500 48px Manrope');
       date.position.set(x, .38, z + depth / 2 + .016); this.gallery.add(date);
+      date.userData.exhibitIndex = index; this.targets.push(date);
       const wallTitle = this.label(String(index + 1).padStart(2, '0') + '  /  ' + exhibit.period, 5.5, .7, '#6a634f', null, '500 54px Manrope');
       wallTitle.position.set(Math.sign(x) * 12.65, 4.1, z);
       wallTitle.rotation.y = -Math.sign(x) * Math.PI / 2; this.gallery.add(wallTitle);
+      const frame = new THREE.Group();
+      frame.position.set(Math.sign(x) * 12.62, 2.65, z);
+      frame.rotation.y = wallTitle.rotation.y;
+      this.gallery.add(frame);
+      this.box(4.05, 2.32, .07, 0, 0, 0, brass, frame);
+      const portrait = new THREE.TextureLoader().load(`${import.meta.env.BASE_URL}exhibits/${exhibit.id}.webp`);
+      portrait.colorSpace = THREE.SRGBColorSpace;
+      const print = new THREE.Mesh(new THREE.PlaneGeometry(3.94, 2.23), new THREE.MeshBasicMaterial({map: portrait}));
+      print.position.z = .045;
+      print.userData.exhibitIndex = index;
+      frame.add(print);
+      this.targets.push(print);
       this.stations.push({ group, placeholder, marker, width, depth, loaded: false });
     });
     // A large sculptural vessel greets visitors; the credited original remains unchanged.
@@ -173,6 +197,15 @@ export class Museum {
       const promise = file.endsWith('.stl')
         ? new STLLoader().loadAsync(modelUrl(file)).then(geometry => {
           geometry.rotateX(-Math.PI / 2); geometry.computeVertexNormals();
+          geometry.computeBoundingBox();
+          const bounds = geometry.boundingBox, span = bounds.getSize(new THREE.Vector3());
+          const pos = geometry.attributes.position, uv = [];
+          for (let i = 0; i < pos.count; i++) {
+            uv.push((pos.getX(i) - bounds.min.x) / span.x, (pos.getY(i) - bounds.min.y) / span.y);
+          }
+          geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+          clay.bumpMap ||= grainMap(4);
+          clay.bumpScale = .012;
           return new THREE.Mesh(geometry, clay);
         })
         : new GLTFLoader().loadAsync(modelUrl(file)).then(gltf => gltf.scene);
@@ -286,7 +319,7 @@ export class Museum {
     });
     canvas.addEventListener('pointercancel', () => this.drag = null);
     canvas.addEventListener('wheel', e => {
-      if (this.orbit && this.selected !== null) { e.preventDefault(); this.motion = null; this.orbit.radius = bound(this.orbit.radius + e.deltaY * .006, 2.5, 11); this.updateOrbit(); }
+      if (this.orbit && this.selected !== null) { e.preventDefault(); this.motion = null; this.orbit.radius = bound(this.orbit.radius + e.deltaY * .0015 * this.orbit.radius, this.orbit.min, this.orbit.max); this.updateOrbit(); }
     }, { passive: false });
   }
   visibleTargets() { return this.currentEnvironment === 'gallery' ? this.targets : this.outdoorTargets || []; }
@@ -306,29 +339,39 @@ export class Museum {
     if (this.settings.reducedMotion) { this.camera.position.copy(position); this.camera.quaternion.copy(temp.quaternion); return; }
     this.motion = { from, to: position, q, toQ: temp.quaternion.clone(), start: performance.now(), duration: 850 };
   }
-  async focus(index) {
-    if (this.currentEnvironment !== 'gallery') await this.changeEnvironment('gallery');
+  async focus(index, inScene = false) {
+    if (!inScene && this.currentEnvironment !== 'gallery') this.changeEnvironment('gallery');
+    if (this.selected === null) {
+      this.walkPose = { position: this.camera.position.clone(), rotation: this.camera.quaternion.clone() };
+    }
     ++this.sceneToken; this.callbacks.sceneLoading(false);
     this.unlock(); this.stopInput(); this.exploring = true; this.selected = index;
-    const exhibit = exhibits[index]; const [x,,z] = exhibit.position;
-    const target = vec(x, 2, z);
-    this.orbit = { target, radius: exhibit.environment ? 7 : 5.8, phi: 1.32, theta: -.2 };
+    const outside = this.currentEnvironment !== 'gallery';
+    const object = outside ? this.outdoorModel : this.stations[index].group;
+    const box = new THREE.Box3().setFromObject(object);
+    const target = box.getCenter(new THREE.Vector3());
+    const size = box.getSize(new THREE.Vector3());
+    const radius = Math.max(2.7, size.y * 1.28, Math.max(size.x, size.z) * 1.35);
+    this.orbit = { target, radius, min: radius * .48, max: radius * 1.9, phi: outside ? 1.09 : 1.34, theta: outside ? .47 : -.3 };
     const to = target.clone().add(new THREE.Vector3().setFromSphericalCoords(this.orbit.radius, this.orbit.phi, this.orbit.theta));
     this.flyTo(to, target);
   }
   leaveExhibit() {
+    if (this.selected === null) return;
     this.selected = null; this.orbit = null; this.stopInput();
-    // Return to eye height and an unobstructed central walkway.
-    const z = bound(this.camera.position.z, -30, 14);
-    this.flyTo(vec(0, 1.7, z), vec(0, 1.7, z - 10));
+    if (!this.walkPose) return;
+    const {position, rotation} = this.walkPose;
+    this.walkPose = null;
+    this.motion = null;
+    this.flyTo(position, vec(0,0,-1).applyQuaternion(rotation).add(position));
   }
   reset() {
-    if (this.selected !== null) return this.focus(this.selected);
+    if (this.selected !== null) return this.focus(this.selected, true);
     if (this.currentEnvironment !== 'gallery') this.flyTo(vec(0, 1.7, 18), vec(0, 2, 0));
     else this.start();
   }
   turn(amount) { if (this.selected !== null && this.orbit) { this.motion = null; this.orbit.theta += amount; this.updateOrbit(); } else this.camera.rotation.y += amount; }
-  zoom(amount) { if (this.orbit) { this.motion = null; this.orbit.radius = bound(this.orbit.radius + amount, 2.5, 11); this.updateOrbit(); } }
+  zoom(amount) { if (this.orbit) { this.motion = null; this.orbit.radius = bound(this.orbit.radius + amount * this.orbit.radius * .14, this.orbit.min, this.orbit.max); this.updateOrbit(); } }
   finishTransition() { if (this.motion) { this.camera.position.copy(this.motion.to); this.camera.quaternion.copy(this.motion.toQ); this.motion = null; } if (this.assembly) { this.outdoor.position.y = 0; this.assembly = null; } }
   async changeEnvironment(id) {
     const token = ++this.sceneToken;
@@ -346,16 +389,20 @@ export class Museum {
       if (token !== this.sceneToken) return false;
       this.outdoor.clear(); this.outdoor.position.y = 0;
       this.outdoor.add(model);
-      const ground = this.box(90, .2, 90, 0, -.16, 0, this.material('#b7b79b'), this.outdoor); ground.castShadow = false;
+      this.outdoorModel = model;
+      if (!this.landscapes.has(id)) this.landscapes.set(id, landscape(id));
+      this.outdoor.add(this.landscapes.get(id));
+      this.outdoorTargets = [];
       this.outdoorColliders = [];
       model.updateMatrixWorld(true);
       model.traverse(o => {
         if (!o.isMesh) return;
+        o.userData.exhibitIndex = env.exhibit; this.outdoorTargets.push(o);
         const b = new THREE.Box3().setFromObject(o), s = b.getSize(new THREE.Vector3()), c = b.getCenter(new THREE.Vector3());
         if (b.max.y > .6 && b.min.y < 1.65 && s.y > .5 && s.x < 18 && s.z < 18 && s.x * s.z > .08) this.outdoorColliders.push({ x: c.x, z: c.z, w: s.x, d: s.z });
       });
       const info = this.makeFallback(1.6); info.position.set(5, .7, 9); info.userData.exhibitIndex = env.exhibit;
-      this.outdoor.add(info); this.outdoorTargets = [info];
+      this.outdoor.add(info); this.outdoorTargets.push(info);
       this.box(1.8, .7, 1.8, 5, .35, 9, this.material('#ddd5c1'), this.outdoor);
       this.outdoorColliders.push({ x: 5, z: 9, w: 1.8, d: 1.8 });
       const plaque = this.label(english ? 'Open story' : 'Hekayəni aç', 1.6, .32, '#f4edda', '#29483b', '500 100px Manrope');
@@ -400,12 +447,20 @@ export class Museum {
     const dt = Math.min((time - (this.lastTick || time)) / 1000, .045); this.lastTick = time;
     this.move(dt);
     if (this.motion) {
-      const m = this.motion, t = bound((performance.now() - m.start) / m.duration, 0, 1), ease = 1 - (1 - t) ** 3;
+      const m = this.motion, t = bound((performance.now() - m.start) / m.duration, 0, 1), ease = t * t * (3 - 2 * t);
       this.camera.position.lerpVectors(m.from, m.to, ease); this.camera.quaternion.slerpQuaternions(m.q, m.toQ, ease);
       if (t === 1) this.motion = null;
     }
     if (this.assembly) { const t = bound((performance.now() - this.assembly) / 800, 0, 1); this.outdoor.position.y = -.6 * (1 - t) ** 3; if (t === 1) this.assembly = null; }
     this.elapsed += dt;
+    if (this.currentEnvironment === 'gallery') {
+      for (const [i, station] of this.stations.entries()) {
+        const active = i === this.hovered && this.selected === null && !this.blocked;
+        const scale = active ? 1.45 : 1;
+        station.marker.scale.setScalar(this.settings.reducedMotion ? scale : THREE.MathUtils.damp(station.marker.scale.x, scale, 12, dt));
+        station.marker.material.color.setHex(active ? 0xc68d49 : 0x355b46);
+      }
+    }
     if (this.elapsed > .1 && this.exploring && !this.blocked && this.selected === null) {
       this.elapsed = 0;
       const index = this.pick(document.pointerLockElement ? new THREE.Vector2(0,0) : this.pointer);

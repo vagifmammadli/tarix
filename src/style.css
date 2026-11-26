@@ -25,3 +25,16 @@ dialog{padding:38px 40px;border:0;background:var(--paper-light);color:var(--ink)
 @media(max-width:760px){.header-tools .language{display:inline-flex}.header-tools{gap:5px}.main-nav{margin-right:9px;gap:12px}.language{min-width:34px;padding:7px}}
 @media(max-width:760px){.scene-tools .icon-button,.inspecting .scene-tools .icon-button{width:40px;height:40px}.tool-button,.inspecting .scene-tools .tool-button{min-height:40px}.panel-top .icon-button{width:40px;height:40px}.inspect-controls .icon-button{width:37px;height:37px}.geo-point{min-height:32px}.dialog-close{width:44px;height:44px}}
 @media(max-height:570px) and (max-width:760px){.welcome{padding:15px 22px}.welcome h1{font-size:40px}.welcome-description{font-size:18px}.welcome-detail{display:none}.enter-button{margin-top:14px}.presentation-link{padding-top:9px}.touch-controls{bottom:calc(var(--timeline) + 52px)}#joystick{width:75px;height:75px}.exhibit-panel{height:47dvh}.inspecting #world{bottom:calc(var(--timeline) + 47dvh)}.inspect-controls{bottom:calc(var(--timeline) + 47dvh + 8px)}}
+
+.plate { margin: 20px 0 14px; }
+.plate img { display: block; width: 100%; height: auto; background: #e9e3d6; }
+.plate figcaption { padding: 8px 0; font-size: 12px; line-height: 1.55; color: var(--ink); }
+.plate figcaption a { display: block; font-size: 11px; text-underline-offset: 3px; color: inherit; }
+.comparison img { max-height: 310px; object-fit: contain; background: #e6e3de; }
+.field-note { border-left: 2px solid #ad8255; padding-left: 14px; margin: 12px 0 20px; }
+.field-note h3 { margin: 0 0 6px; font: 600 19px/1.2 "Cormorant Garamond", Georgia, serif; }
+.field-note p { font-size: 13px; line-height: 1.65; margin: 0; }
+@media (prefers-reduced-motion: no-preference) {
+  body:not(.reduce-motion) .exhibit-panel:not([hidden]) .plate:first-of-type { animation: plate-in .35s ease-out; }
+}
+@keyframes plate-in { from { opacity: .3; transform: translateY(5px); } to { opacity: 1; transform: none; } }
